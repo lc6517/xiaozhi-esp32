@@ -676,6 +676,9 @@ choice BOARD_TYPE
     config BOARD_TYPE_ZHENGCHEN_1_54TFT_WIFI
         bool "Zhengchen 1.54-inch TFT Wi-Fi (征辰科技)"
         depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_LC_TERMINAL_3
+        bool "LC Terminal 3 (ESP32-S3 320x240 LVGL)"
+        depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_ZHENGCHEN_CAM_ML307
         bool "Zhengchen AI Camera ML307 (征辰科技)"
         depends on IDF_TARGET_ESP32S3

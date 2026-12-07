@@ -854,6 +854,11 @@ elseif(CONFIG_BOARD_TYPE_ZHENGCHEN_1_54TFT_WIFI)
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
     set(BUILTIN_ICON_FONT font_material_symbols_20_4)
     set(DEFAULT_EMOJI_COLLECTION noto-color-emoji_64)
+elseif(CONFIG_BOARD_TYPE_LC_TERMINAL_3)
+    set(BOARD_DIR "lc-terminal-3")
+    set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
+    set(BUILTIN_ICON_FONT font_material_symbols_20_4)
+    set(DEFAULT_EMOJI_COLLECTION twemoji_64)
 elseif(CONFIG_BOARD_TYPE_MINSI_K08_DUAL)
     set(BOARD_DIR "minsi-k08-dual")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
@@ -1227,6 +1232,8 @@ idf_component_register(SRCS ${SOURCES}
                         esp_app_format
                         app_update
                         http_parser
+                        esp_http_client
+                        espressif__cjson
                         spi_flash
                         mbedtls
                         console
