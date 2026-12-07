@@ -13,23 +13,76 @@
 #define TAG "Weather"
 
 namespace {
-constexpr char kApiUrl[] = "https://api.seniverse.com/v3/weather/now.json";
+constexpr char kApiBase[] = "https://api.seniverse.com/v3/weather/";
+constexpr int kForecastDays = 3;
 
-std::string ReadResponse(esp_http_client_handle_t client)
+std::string HttpGet(const std::string& url, int* status_out)
 {
-    std::string body;
-    char buffer[256];
-    while (true) {
-        int read = esp_http_client_read(client, buffer, sizeof(buffer));
-        if (read <= 0) {
-            break;
-        }
-        body.append(buffer, read);
-        if (body.size() > 4096) {
-            break;
-        }
+    *status_out = 0;
+
+    esp_http_client_config_t config = {};
+    config.url = url.c_str();
+    config.timeout_ms = 15000;
+    config.crt_bundle_attach = esp_crt_bundle_attach;
+    config.buffer_size = 2048;
+
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == nullptr) {
+        return {};
     }
+
+    esp_http_client_set_header(client, "Accept", "application/json");
+
+    std::string body;
+    esp_err_t err = esp_http_client_open(client, 0);
+    if (err == ESP_OK) {
+        esp_http_client_fetch_headers(client);
+        *status_out = esp_http_client_get_status_code(client);
+
+        char buffer[256];
+        while (true) {
+            int read = esp_http_client_read(client, buffer, sizeof(buffer));
+            if (read <= 0) {
+                break;
+            }
+            body.append(buffer, read);
+            if (body.size() > 4096) {
+                break;
+            }
+        }
+        esp_http_client_close(client);
+    } else {
+        ESP_LOGW(TAG, "open failed: %s", esp_err_to_name(err));
+    }
+
+    esp_http_client_cleanup(client);
     return body;
+}
+
+void ParseDaily(cJSON* first, WeatherInfo& info)
+{
+    cJSON* daily = first ? cJSON_GetObjectItem(first, "daily") : nullptr;
+    if (!cJSON_IsArray(daily)) {
+        return;
+    }
+
+    const int count = cJSON_GetArraySize(daily);
+    for (int i = 0; i < count && i < kForecastDays; ++i) {
+        cJSON* item = cJSON_GetArrayItem(daily, i);
+        if (item == nullptr) {
+            break;
+        }
+        DailyWeather day;
+        cJSON* text_day = cJSON_GetObjectItem(item, "text_day");
+        cJSON* low = cJSON_GetObjectItem(item, "low");
+        cJSON* high = cJSON_GetObjectItem(item, "high");
+        cJSON* precip = cJSON_GetObjectItem(item, "precip");
+        if (cJSON_IsString(text_day)) day.text_day = text_day->valuestring;
+        if (cJSON_IsString(low)) day.low = low->valuestring;
+        if (cJSON_IsString(high)) day.high = high->valuestring;
+        if (cJSON_IsString(precip)) day.precip = precip->valuestring;
+        info.daily.push_back(std::move(day));
+    }
 }
 }  // namespace
 
@@ -42,39 +95,14 @@ WeatherInfo WeatherService::Fetch()
         return info;
     }
 
-    std::string url = std::string(kApiUrl) + "?key=" + WEATHER_API_KEY +
-                      "&location=" + WEATHER_CITY + "&language=zh-Hans&unit=c";
+    const std::string query = std::string("?key=") + WEATHER_API_KEY +
+                              "&location=" + WEATHER_CITY + "&language=zh-Hans&unit=c";
 
-    esp_http_client_config_t config = {};
-    config.url = url.c_str();
-    config.timeout_ms = 15000;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-    config.buffer_size = 2048;
-
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (client == nullptr) {
-        info.text = "天气客户端初始化失败";
-        return info;
-    }
-
-    esp_http_client_set_header(client, "Accept", "application/json");
-
-    esp_err_t err = esp_http_client_open(client, 0);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "open failed: %s", esp_err_to_name(err));
-        esp_http_client_cleanup(client);
-        info.text = "天气请求失败";
-        return info;
-    }
-
-    esp_http_client_fetch_headers(client);
-    int status = esp_http_client_get_status_code(client);
-    std::string body = ReadResponse(client);
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-
+    // 实况天气
+    int status = 0;
+    std::string body = HttpGet(std::string(kApiBase) + "now.json" + query, &status);
     if (status != 200 || body.empty()) {
-        ESP_LOGW(TAG, "bad response status=%d len=%u", status,
+        ESP_LOGW(TAG, "now.json bad response status=%d len=%u", status,
                  static_cast<unsigned>(body.size()));
         info.text = "天气服务不可用";
         return info;
@@ -98,11 +126,29 @@ WeatherInfo WeatherService::Fetch()
     if (cJSON_IsString(temperature)) info.temperature = temperature->valuestring;
     if (cJSON_IsString(text)) info.text = text->valuestring;
     info.valid = !info.temperature.empty();
+    cJSON_Delete(root);
 
     if (!info.valid) {
         info.text = "天气数据为空";
+        return info;
     }
 
-    cJSON_Delete(root);
+    // 三天预报
+    int daily_status = 0;
+    std::string daily_body = HttpGet(
+        std::string(kApiBase) + "daily.json" + query + "&start=0&days=3", &daily_status);
+    if (daily_status == 200 && !daily_body.empty()) {
+        cJSON* daily_root = cJSON_Parse(daily_body.c_str());
+        if (daily_root != nullptr) {
+            cJSON* daily_results = cJSON_GetObjectItem(daily_root, "results");
+            cJSON* daily_first =
+                cJSON_IsArray(daily_results) ? cJSON_GetArrayItem(daily_results, 0) : nullptr;
+            ParseDaily(daily_first, info);
+            cJSON_Delete(daily_root);
+        }
+    } else {
+        ESP_LOGW(TAG, "daily.json bad response status=%d", daily_status);
+    }
+
     return info;
 }

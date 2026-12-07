@@ -13,6 +13,8 @@ public:
     explicit Ds3231(i2c_master_bus_handle_t bus, uint8_t addr = 0x68);
 
     bool ReadTime(struct tm& out);
+    /** 把本地时间写入 RTC（同时清除 OSF 标志），返回是否成功。 */
+    bool SetTime(const struct tm& time);
     /** 读取 RTC 并写入 ESP32 系统时间，返回是否成功。 */
     bool ApplySystemTime();
 

@@ -6,7 +6,9 @@
 #include "config.h"
 #include "ds3231.h"
 #include "ft6336u_touch.h"
+#include "music_player.h"
 #include "power_save_timer.h"
+#include "sd_card.h"
 #include "terminal_ui.h"
 
 #include <esp_log.h>
@@ -16,6 +18,9 @@
 
 #include <ctime>
 #include <cstdlib>
+
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #define TAG "LcTerminal3"
 
@@ -89,6 +94,10 @@ private:
                 power_save_timer_->WakeUp();
             }
         });
+        // 设置页手动时间：写入 DS3231 持久保存
+        display_->ui().SetTimeCallback([this](const struct tm& t) {
+            return rtc_ != nullptr && rtc_->SetTime(t);
+        });
     }
 
     void InitializeI2c() {
@@ -131,6 +140,28 @@ private:
         });
     }
 
+    void InitializeTouchWake() {
+        if (touch_ == nullptr || power_save_timer_ == nullptr) {
+            return;
+        }
+        xTaskCreate([](void* arg) {
+            auto* self = static_cast<LcTerminal3Board*>(arg);
+            bool was_pressed = false;
+            while (true) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+                uint16_t x = 0;
+                uint16_t y = 0;
+                bool pressed = self->touch_ != nullptr &&
+                               self->touch_->ReadPoint(x, y);
+                // 只在按下沿唤醒，避免长按期间反复重置空闲计时
+                if (pressed && !was_pressed) {
+                    self->power_save_timer_->WakeUp();
+                }
+                was_pressed = pressed;
+            }
+        }, "touch_wake", 3072, this, 2, nullptr);
+    }
+
 public:
     LcTerminal3Board() : boot_button_(BOOT_BUTTON_GPIO) {
         setenv("TZ", LC_TIMEZONE, 1);
@@ -142,6 +173,9 @@ public:
         InitializeTouch();
         InitializeRtc();
         InitializeButtons();
+        InitializeTouchWake();
+        SdCard::Mount();
+        MusicPlayer::GetInstance().Init();
         GetBacklight()->RestoreBrightness();
     }
 

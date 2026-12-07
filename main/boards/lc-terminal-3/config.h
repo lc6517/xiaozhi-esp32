@@ -52,6 +52,15 @@
 #define TOUCH_MIRROR_X          0
 #define TOUCH_MIRROR_Y          1
 
+/* ---------------- SD 卡（SPI3，独立于屏幕 SPI2） ---------------- */
+#define SD_CS_PIN               GPIO_NUM_16
+#define SD_SCK_PIN              GPIO_NUM_17
+#define SD_MISO_PIN             GPIO_NUM_18
+#define SD_MOSI_PIN             GPIO_NUM_8
+#define SD_MOUNT_POINT          "/sdcard"
+#define SD_MUSIC_DIR            "/sdcard/music"
+#define SD_RINGTONE_DIR         "/sdcard/ringtones"
+
 /* ---------------- 桌面：天气与时区 ---------------- */
 #define LC_TIMEZONE             "CST-8"
 #define WEATHER_API_KEY         ""      /* 心知天气 API Key，留空则显示未配置 */

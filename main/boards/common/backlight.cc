@@ -48,13 +48,14 @@ void Backlight::SetBrightness(uint8_t brightness, bool permanent) {
         brightness = 100;
     }
 
-    if (brightness_ == brightness) {
-        return;
-    }
-
+    // 先持久化再比较，避免滑动结束时亮度已到位而跳过保存
     if (permanent) {
         Settings settings("display", true);
         settings.SetInt("brightness", brightness);
+    }
+
+    if (brightness_ == brightness) {
+        return;
     }
 
     target_brightness_ = brightness;

@@ -15,9 +15,11 @@ public:
     Ft6336uTouch(i2c_master_bus_handle_t bus, uint8_t addr, gpio_num_t rst_pin);
     void RegisterLvgl();
 
+    // 读取当前触点，供 LVGL 与触摸唤醒轮询共用
+    bool ReadPoint(uint16_t& x, uint16_t& y);
+
 private:
     static void ReadCallback(lv_indev_t* indev, lv_indev_data_t* data);
-    bool ReadPoint(uint16_t& x, uint16_t& y);
 
     i2c_master_dev_handle_t dev_ = nullptr;
     uint16_t last_x_ = 0;
