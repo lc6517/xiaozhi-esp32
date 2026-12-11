@@ -6,6 +6,7 @@
 #include "config.h"
 #include "ds3231.h"
 #include "ft6336u_touch.h"
+#include "mcp_server.h"
 #include "music_player.h"
 #include "power_save_timer.h"
 #include "sd_card.h"
@@ -163,6 +164,54 @@ private:
         }, "touch_wake", 3072, this, 2, nullptr);
     }
 
+    void InitializeTools() {
+        auto& mcp_server = McpServer::GetInstance();
+
+        mcp_server.AddTool(
+            "self.alarm.set",
+            "Set an alarm clock on the device. There are up to 8 alarms (index 1-8). "
+            "Use this when the user asks to set, change, enable or disable an alarm, "
+            "e.g. 'wake me at 7:30' or 'turn off the 7 o'clock alarm'.\n"
+            "Args:\n"
+            "  `index`: alarm slot 1-8. Pick a free slot or the one the user specified.\n"
+            "  `hour`: 0-23 (24-hour clock).\n"
+            "  `minute`: 0-59.\n"
+            "  `enabled`: true to turn the alarm on, false to turn it off.\n"
+            "Call `self.alarm.list` first if you need to know which slots are free.",
+            PropertyList({Property("index", kPropertyTypeInteger, 1, 8),
+                          Property("hour", kPropertyTypeInteger, 0, 23),
+                          Property("minute", kPropertyTypeInteger, 0, 59),
+                          Property("enabled", kPropertyTypeBoolean)}),
+            [this](const PropertyList& properties) -> ReturnValue {
+                int index = properties["index"].value<int>();
+                int hour = properties["hour"].value<int>();
+                int minute = properties["minute"].value<int>();
+                bool enabled = properties["enabled"].value<bool>();
+                if (display_ == nullptr) {
+                    return false;
+                }
+                return display_->ui().SetAlarmFromTool(index - 1, hour, minute, enabled);
+            });
+
+        mcp_server.AddTool(
+            "self.alarm.list",
+            "List all alarm clocks configured on the device. Returns a JSON array of "
+            "8 alarms, each with `index` (1-8), `hour` (0-23), `minute` (0-59) and "
+            "`enabled`. Use this before setting an alarm to find a free slot, or when "
+            "the user asks what alarms are set.",
+            PropertyList(),
+            [this](const PropertyList& properties) -> ReturnValue {
+                if (display_ == nullptr) {
+                    return false;
+                }
+                cJSON* alarms = display_->ui().GetAlarmsJson();
+                if (alarms == nullptr) {
+                    return false;
+                }
+                return alarms;
+            });
+    }
+
 public:
     LcTerminal3Board() : boot_button_(BOOT_BUTTON_GPIO) {
         setenv("TZ", LC_TIMEZONE, 1);
@@ -174,6 +223,7 @@ public:
         InitializeTouch();
         InitializeRtc();
         InitializeButtons();
+        InitializeTools();
         InitializeTouchWake();
         SdCard::Mount();
         MusicPlayer::GetInstance().Init();

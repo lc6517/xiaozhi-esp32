@@ -44,6 +44,21 @@ void AlarmStore::Load()
     }
 }
 
+bool AlarmStore::SetAlarm(int index, uint8_t hour, uint8_t minute, bool enabled)
+{
+    if (index < 0 || index >= kAlarmMax || hour > 23 || minute > 59) {
+        ESP_LOGW(TAG, "set alarm out of range: idx=%d hour=%u minute=%u", index, hour, minute);
+        return false;
+    }
+
+    AlarmItem& item = items_[index];
+    item.hour = hour;
+    item.minute = minute;
+    item.enabled = enabled ? 1 : 0;
+    Save();
+    return true;
+}
+
 void AlarmStore::Save()
 {
     nvs_handle_t handle = 0;

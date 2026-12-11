@@ -391,6 +391,50 @@ void TerminalUi::UpdateMusicLabels()
     }
 }
 
+bool TerminalUi::SetAlarmFromTool(int index, int hour, int minute, bool enabled)
+{
+    if (!initialized_ || display_ == nullptr) {
+        return false;
+    }
+    // 工具回调运行在 Application 主任务，需自行获取显示锁后再访问 alarms_ 与 LVGL 对象
+    DisplayLockGuard lock(display_);
+    if (!lock) {
+        return false;
+    }
+    if (!alarms_.SetAlarm(index, static_cast<uint8_t>(hour),
+                          static_cast<uint8_t>(minute), enabled)) {
+        return false;
+    }
+    UpdateAlarmLabel();
+    return true;
+}
+
+cJSON* TerminalUi::GetAlarmsJson()
+{
+    DisplayLockGuard lock(display_);
+    if (!lock) {
+        return nullptr;
+    }
+    cJSON* root = cJSON_CreateArray();
+    if (root == nullptr) {
+        return nullptr;
+    }
+    for (int i = 0; i < alarms_.Count(); ++i) {
+        const AlarmItem& item = alarms_.at(i);
+        cJSON* entry = cJSON_CreateObject();
+        if (entry == nullptr) {
+            cJSON_Delete(root);
+            return nullptr;
+        }
+        cJSON_AddNumberToObject(entry, "index", i + 1);
+        cJSON_AddNumberToObject(entry, "hour", item.hour);
+        cJSON_AddNumberToObject(entry, "minute", item.minute);
+        cJSON_AddBoolToObject(entry, "enabled", item.enabled != 0);
+        cJSON_AddItemToArray(root, entry);
+    }
+    return root;
+}
+
 void TerminalUi::UpdateAlarmLabel()
 {
     if (alarm_label_ == nullptr) {

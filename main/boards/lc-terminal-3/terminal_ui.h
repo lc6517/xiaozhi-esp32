@@ -3,6 +3,7 @@
 
 #include <esp_timer.h>
 #include <lvgl.h>
+#include <cJSON.h>
 
 #include <ctime>
 #include <functional>
@@ -16,6 +17,10 @@ public:
     void Init(Display* display);
     void SetWakeCallback(std::function<void()> cb) { wake_cb_ = std::move(cb); }
     void SetTimeCallback(std::function<bool(const struct tm&)> cb) { time_cb_ = std::move(cb); }
+
+    // MCP 工具入口（在 Application 主任务调用，内部自行获取显示锁）
+    bool SetAlarmFromTool(int index, int hour, int minute, bool enabled);
+    cJSON* GetAlarmsJson();
 
 private:
     static void TimerCallback(lv_timer_t* timer);
