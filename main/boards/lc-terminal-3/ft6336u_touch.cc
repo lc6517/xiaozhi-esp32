@@ -12,7 +12,9 @@ namespace {
 constexpr uint8_t kRegStatus = 0x02;
 }  // namespace
 
-Ft6336uTouch::Ft6336uTouch(i2c_master_bus_handle_t bus, uint8_t addr, gpio_num_t rst_pin) {
+Ft6336uTouch::Ft6336uTouch(i2c_master_bus_handle_t bus, uint8_t addr, gpio_num_t rst_pin,
+                           gpio_num_t int_pin)
+    : int_pin_(int_pin) {
     if (rst_pin != GPIO_NUM_NC) {
         gpio_config_t io = {};
         io.pin_bit_mask = 1ULL << rst_pin;
@@ -30,6 +32,56 @@ Ft6336uTouch::Ft6336uTouch(i2c_master_bus_handle_t bus, uint8_t addr, gpio_num_t
     dev_cfg.scl_speed_hz = 400 * 1000;
     ESP_ERROR_CHECK(i2c_master_bus_add_device(bus, &dev_cfg, &dev_));
     ESP_LOGI(TAG, "FT6336U ready at 0x%02x", addr);
+
+    if (int_pin_ != GPIO_NUM_NC) {
+        // FT6336U 的 INT 空闲为高、触摸时拉低；用双边沿覆盖按下与松开事件。
+        // 使能内部上拉，避免 INT 悬空导致误触发。
+        gpio_config_t int_io = {};
+        int_io.pin_bit_mask = 1ULL << int_pin_;
+        int_io.mode = GPIO_MODE_INPUT;
+        int_io.pull_up_en = GPIO_PULLUP_ENABLE;
+        int_io.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        int_io.intr_type = GPIO_INTR_ANYEDGE;
+        ESP_ERROR_CHECK(gpio_config(&int_io));
+
+        touch_sem_ = xSemaphoreCreateBinary();
+        // gpio_install_isr_service 全局只能成功调用一次，已安装时返回
+        // ESP_ERR_INVALID_STATE，属正常情况，忽略即可。
+        esp_err_t err = gpio_install_isr_service(0);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            ESP_ERROR_CHECK(err);
+        }
+        ESP_ERROR_CHECK(gpio_isr_handler_add(int_pin_, IntIsrHandler, this));
+        gpio_intr_enable(int_pin_);
+        ESP_LOGI(TAG, "FT6336U INT enabled on GPIO %d", int_pin_);
+    }
+}
+
+Ft6336uTouch::~Ft6336uTouch() {
+    if (int_pin_ != GPIO_NUM_NC) {
+        gpio_isr_handler_remove(int_pin_);
+        gpio_intr_disable(int_pin_);
+    }
+    if (touch_sem_ != nullptr) {
+        vSemaphoreDelete(touch_sem_);
+        touch_sem_ = nullptr;
+    }
+}
+
+void IRAM_ATTR Ft6336uTouch::IntIsrHandler(void* arg) {
+    auto* self = static_cast<Ft6336uTouch*>(arg);
+    if (self != nullptr && self->touch_sem_ != nullptr) {
+        BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+        xSemaphoreGiveFromISR(self->touch_sem_, &xHigherPriorityTaskWoken);
+        portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+    }
+}
+
+bool Ft6336uTouch::WaitForTouchSignal(TickType_t timeout) {
+    if (touch_sem_ == nullptr) {
+        return false;
+    }
+    return xSemaphoreTake(touch_sem_, timeout) == pdTRUE;
 }
 
 bool Ft6336uTouch::ReadPoint(uint16_t& x, uint16_t& y) {

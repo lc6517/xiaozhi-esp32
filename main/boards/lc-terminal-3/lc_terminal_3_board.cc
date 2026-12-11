@@ -112,7 +112,7 @@ private:
     }
 
     void InitializeTouch() {
-        touch_ = new Ft6336uTouch(i2c_bus_, 0x38, TOUCH_RST_PIN);
+        touch_ = new Ft6336uTouch(i2c_bus_, 0x38, TOUCH_RST_PIN, TOUCH_INT_PIN);
         touch_->RegisterLvgl();
     }
 
@@ -144,15 +144,16 @@ private:
         if (touch_ == nullptr || power_save_timer_ == nullptr) {
             return;
         }
+        // INT 中断驱动：任务阻塞在信号量上，空闲时不再每 100ms 轮询 I2C。
+        // 1 秒超时兜底一次轮询，防止触摸芯片中断丢失（如休眠期间漏触发）。
         xTaskCreate([](void* arg) {
             auto* self = static_cast<LcTerminal3Board*>(arg);
             bool was_pressed = false;
             while (true) {
-                vTaskDelay(pdMS_TO_TICKS(100));
+                self->touch_->WaitForTouchSignal(pdMS_TO_TICKS(1000));
                 uint16_t x = 0;
                 uint16_t y = 0;
-                bool pressed = self->touch_ != nullptr &&
-                               self->touch_->ReadPoint(x, y);
+                bool pressed = self->touch_->ReadPoint(x, y);
                 // 只在按下沿唤醒，避免长按期间反复重置空闲计时
                 if (pressed && !was_pressed) {
                     self->power_save_timer_->WakeUp();
