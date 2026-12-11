@@ -18,7 +18,7 @@ public:
     void SetTimeCallback(std::function<bool(const struct tm&)> cb) { time_cb_ = std::move(cb); }
 
 private:
-    static void TimerCallback(void* arg);
+    static void TimerCallback(lv_timer_t* timer);
     static void WeatherTask(void* arg);
     static void OnPrevAlarm(lv_event_t* event);
     static void OnNextAlarm(lv_event_t* event);
@@ -113,7 +113,7 @@ private:
     uint32_t last_fire_key_ = 0;
     int64_t popup_start_us_ = 0;
 
-    esp_timer_handle_t timer_ = nullptr;
+    lv_timer_t* timer_ = nullptr;
     std::string weather_text_ = "天气加载中...";
     std::function<void()> wake_cb_;
 };

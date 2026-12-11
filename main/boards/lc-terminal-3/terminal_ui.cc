@@ -72,14 +72,15 @@ void TerminalUi::Init(Display* display)
         lv_obj_t* desk_btn = MakeButton(chat_screen_, "钟", DISPLAY_WIDTH - 42, 92, 36, 36,
                                         OnShowDesk);
         lv_obj_set_style_bg_opa(desk_btn, LV_OPA_60, 0);
-    }
 
-    esp_timer_create_args_t timer_args = {};
-    timer_args.callback = TimerCallback;
-    timer_args.arg = this;
-    timer_args.name = "terminal_ui_tick";
-    ESP_ERROR_CHECK(esp_timer_create(&timer_args, &timer_));
-    ESP_ERROR_CHECK(esp_timer_start_periodic(timer_, 1000 * 1000));
+        // 使用 lv_timer 而非 esp_timer：lv_timer 回调运行在 LVGL 任务上下文中
+        // （与同板卡 flip_clock / game_pvz 一致），避免 esp_timer 高优先级回调
+        // 长时间持有显示锁并直接操作 LVGL，阻塞所有其他 esp_timer 回调。
+        timer_ = lv_timer_create(TimerCallback, 1000, this);
+        if (timer_ == nullptr) {
+            ESP_LOGE(TAG, "failed to create ui tick timer");
+        }
+    }
 
     xTaskCreate(WeatherTask, "lc_weather", 8192, this, 3, nullptr);
 }
@@ -423,19 +424,16 @@ void TerminalUi::UpdateClockLabels(const struct tm& now)
     lv_label_set_text(date_label_, date_buffer);
 }
 
-void TerminalUi::TimerCallback(void* arg)
+void TerminalUi::TimerCallback(lv_timer_t* timer)
 {
-    static_cast<TerminalUi*>(arg)->OnTick();
+    static_cast<TerminalUi*>(lv_timer_get_user_data(timer))->OnTick();
 }
 
 void TerminalUi::OnTick()
 {
+    // lv_timer 回调在 LVGL 任务上下文中执行，LVGL 锁已由框架持有，
+    // 直接操作 LVGL 对象即可，无需（也不应）在此再次获取显示锁。
     if (display_ == nullptr) {
-        return;
-    }
-
-    DisplayLockGuard lock(display_);
-    if (!lock) {
         return;
     }
 

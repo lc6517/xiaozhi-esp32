@@ -65,7 +65,11 @@ bool Ds3231::SetTime(const struct tm& time) {
         return false;
     }
 
-    uint8_t buf[7] = {
+    // DS3231 写时序要求：第一个字节是起始寄存器地址（0x00 = 秒寄存器），
+    // 其后才是连续 7 字节的时间数据。若直接发送时间数据，首字节会被当作
+    // 寄存器地址，导致时间被写到错误的寄存器（从 0x07 控制寄存器开始）。
+    uint8_t buf[8] = {
+        kRegTime,                                              // 起始寄存器地址 0x00
         DecToBcd(static_cast<uint8_t>(time.tm_sec % 60)),
         DecToBcd(static_cast<uint8_t>(time.tm_min % 60)),
         DecToBcd(static_cast<uint8_t>(time.tm_hour % 24)),  // 24 小时制
